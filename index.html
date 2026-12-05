@@ -172,7 +172,10 @@ button.kpi:hover{border-color:var(--muted)}
 .tabs button b{font-weight:600;font-size:11px;background:var(--chip);color:var(--muted);border-radius:99px;padding:1px 7px;margin-left:3px;font-variant-numeric:tabular-nums}
 .tabs button.on{color:var(--ink);border-bottom-color:var(--accent)}
 .tabs button.on b{background:var(--accent);color:var(--accent-ink)}
-.count{color:var(--muted);font-size:13px;margin:4px 0 8px}
+.count{color:var(--muted);font-size:13px;margin:0}
+.count-row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 8px;flex-wrap:wrap}
+.copy-pre{width:100%;min-height:300px;max-height:50vh;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;resize:vertical}
+.opts{display:flex;flex-wrap:wrap;gap:6px 14px}
 .fab{display:none;position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));border-radius:999px;padding:14px 18px;font-size:16px;box-shadow:0 6px 20px rgba(0,0,0,.25);z-index:20;align-items:center;gap:6px}
 /* menu de dados */
 .where{background:var(--chip);border-radius:10px;padding:10px 12px;font-size:14px}
@@ -256,7 +259,8 @@ button.kpi:hover{border-color:var(--muted)}
       <button data-f="delivered">Entregues <b></b></button>
     </div>
   </div>
-  <p class="count" id="count"></p>
+  <div class="count-row"><p class="count" id="count"></p>
+    <button class="mbtn sm" id="btnCopy" title="Copiar nome, capítulo e pedido em texto"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg><span>Copiar lista</span></button></div>
   <div class="list" id="list"></div>
 </div>
 
@@ -329,6 +333,27 @@ button.kpi:hover{border-color:var(--muted)}
     </div>
     <div class="dlg-f"><span></span><span><button class="btn" value="cancel" type="submit">Cancelar</button>
       <button class="btn primary" value="save" type="submit">Salvar</button></span></div>
+  </form>
+</dialog>
+
+<!-- Copiar lista -->
+<dialog id="dlgCopy">
+  <form method="dialog">
+    <div class="dlg-h"><h2>Copiar lista</h2><button class="btn ghost" value="cancel" type="submit" aria-label="Fechar">✕</button></div>
+    <div class="dlg-b">
+      <p class="hint" style="margin:0" id="cInfo"></p>
+      <div class="opts">
+        <label class="chk"><input type="checkbox" id="cGroup">Agrupar por capítulo</label>
+        <label class="chk"><input type="checkbox" id="cOnlyF" checked>Só os itens do filtro de produto</label>
+        <label class="chk"><input type="checkbox" id="cSize" checked>Tamanhos</label>
+        <label class="chk"><input type="checkbox" id="cMoney">Valores e quanto falta</label>
+        <label class="chk"><input type="checkbox" id="cDeliv">Marcar entregues ✅</label>
+        <label class="chk"><input type="checkbox" id="cPhone">WhatsApp</label>
+      </div>
+      <textarea id="cText" class="copy-pre" readonly spellcheck="false"></textarea>
+    </div>
+    <div class="dlg-f"><span></span><span><button class="btn" value="cancel" type="submit">Fechar</button>
+      <button class="btn primary" type="button" id="cCopy">📋 Copiar texto</button></span></div>
   </form>
 </dialog>
 
@@ -522,7 +547,7 @@ function productStats(){
 }
 
 // ---------- render ----------
-let filter = 'all';
+let filter = 'all', view = {rows:[]};
 function render(){
   document.title = db.settings.title || 'Pedidos';
   $('#title').textContent = db.settings.title || 'Pedidos';
@@ -641,6 +666,8 @@ function render(){
     extra = `${onlyMode?' só com esse item':' com esse item'} · ${q} ${q===1?'unidade':'unidades'} (${q-qd} a entregar) · ${brl(its.reduce((s,i)=>s+lineCents(i),0)/100)}`;
   }
   $('#count').textContent = `${rows.length} de ${db.orders.length} pedidos${extra}`;
+  view = {rows, im, onlyMode, pf: pf.value ? pf.selectedOptions[0].textContent : '', cf: cf.value, q: $('#q').value.trim()};
+  $('#btnCopy').disabled = !rows.length;
   $('#list').innerHTML = rows.length ? rows.map(o=>orderCard(o,im)).join('') : `<div class="empty">Nenhum pedido aqui.</div>`;
 }
 function itemMatcher(v){
@@ -890,6 +917,67 @@ $('#dImport').onchange = async e => {
 $('#dReset').onclick = () => {
   if(!confirm('Apagar todos os pedidos deste navegador? Baixe um backup antes.')) return;
   db=structuredClone(DEFAULT); save(); render(); $('#dlgData').close();
+};
+
+// ---------- copiar lista em texto ----------
+const COPT = KEY+'-copiar';
+const tabName = {all:'',due:'Devendo',paid:'Pagos',undelivered:'A entregar',delivered:'Entregues'};
+function buildList(){
+  const o = {group:$('#cGroup').checked, onlyF:$('#cOnlyF').checked, size:$('#cSize').checked, money:$('#cMoney').checked, deliv:$('#cDeliv').checked, phone:$('#cPhone').checked};
+  const {rows, im} = view;
+  const filtros = [view.pf, view.cf, tabName[filter], view.q && `busca "${view.q}"`].filter(Boolean);
+  const head = [`📋 ${db.settings.title || 'Pedidos'} — ${rows.length} ${rows.length===1?'pedido':'pedidos'}`];
+  if (filtros.length) head.push(`Filtro: ${filtros.join(' · ')}`);
+  const itemLine = i => {
+    const sz = o.size && i.size ? ` ${String(i.size).toUpperCase()}` : '';
+    const ok = o.deliv && i.delivered ? ' ✅' : '';
+    return `   • ${num(i.qty)}× ${itemName(i)}${sz}${ok}`;
+  };
+  let n = 0;
+  const block = (r, showCap) => {
+    const its = im && o.onlyF ? r.items.filter(im) : r.items;
+    const lines = [`${++n}. ${r.name}${showCap ? ' — ' + (r.chapter || 'sem capítulo') : ''}`];
+    if (o.phone && r.phone) lines.push(`   📱 ${r.phone}`);
+    lines.push(...(its.length ? its.map(itemLine) : ['   (sem itens)']));
+    if (o.money){ const d = orderDue(r); lines.push(`   💰 Total ${brl(orderTotal(r))}${d>0.009 ? ' · falta ' + brl(d) : ' · pago'}`); }
+    return lines.join('\n');
+  };
+  const parts = [head.join('\n')];
+  if (o.group){
+    const caps = [...new Set(rows.map(r=>r.chapter||''))].sort((a,b)=>(a===''?1:0)-(b===''?1:0) || a.localeCompare(b,'pt'));
+    caps.forEach(c => {
+      const rs = rows.filter(r=>(r.chapter||'')===c); n = 0;
+      parts.push(`━━━━━━━━━━━━━━━\n🏛️ ${c || 'Sem capítulo'} (${rs.length})\n━━━━━━━━━━━━━━━\n\n` + rs.map(r=>block(r,false)).join('\n\n'));
+    });
+  } else {
+    parts.push(rows.map(r=>block(r,true)).join('\n\n'));
+  }
+  // totais por item
+  const tot = {};
+  rows.forEach(r => (im && o.onlyF ? r.items.filter(im) : r.items).forEach(i => {
+    const k = itemName(i) + (o.size && i.size ? ' ' + String(i.size).toUpperCase() : '');
+    tot[k] = (tot[k]||0) + num(i.qty);
+  }));
+  const tk = Object.keys(tot).sort((a,b)=>a.localeCompare(b,'pt'));
+  if (tk.length) parts.push('━━━━━━━━━━━━━━━\nTotal de itens:\n' + tk.map(k=>`   • ${tot[k]}× ${k}`).join('\n'));
+  return parts.join('\n\n');
+}
+function refreshCopy(){
+  $('#cText').value = buildList();
+  try { localStorage.setItem(COPT, JSON.stringify(['cGroup','cOnlyF','cSize','cMoney','cDeliv','cPhone'].map(id=>$('#'+id).checked))); } catch(e){}
+}
+$('#btnCopy').onclick = () => {
+  try { const v = JSON.parse(localStorage.getItem(COPT)||'null'); if (v) ['cGroup','cOnlyF','cSize','cMoney','cDeliv','cPhone'].forEach((id,k)=>$('#'+id).checked=!!v[k]); } catch(e){}
+  $('#cOnlyF').parentElement.hidden = !view.im;
+  $('#cInfo').textContent = 'A lista segue os filtros e a ordem da tela. Dá pra colar no WhatsApp, e-mail ou planilha.';
+  refreshCopy(); $('#dlgCopy').showModal();
+};
+$('#dlgCopy').addEventListener('change', e => { if (e.target.type==='checkbox') refreshCopy(); });
+$('#cCopy').onclick = async () => {
+  const t = $('#cText').value;
+  try { await navigator.clipboard.writeText(t); }
+  catch(e){ const ta=$('#cText'); ta.focus(); ta.select(); try { document.execCommand('copy'); } catch(_){} }
+  toast('Lista copiada'); $('#dlgCopy').close();
 };
 
 let tt; function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('on'),1800); }
