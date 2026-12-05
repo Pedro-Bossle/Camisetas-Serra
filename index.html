@@ -347,7 +347,7 @@ button.kpi:hover{border-color:var(--muted)}
         <label class="chk"><input type="checkbox" id="cOnlyF" checked>Só os itens do filtro de produto</label>
         <label class="chk"><input type="checkbox" id="cSize" checked>Tamanhos</label>
         <label class="chk"><input type="checkbox" id="cMoney">Valores e quanto falta</label>
-        <label class="chk"><input type="checkbox" id="cDeliv">Marcar entregues ✅</label>
+        <label class="chk"><input type="checkbox" id="cDeliv" checked>Entrega (✅ entregue · 📦 não entregue)</label>
         <label class="chk"><input type="checkbox" id="cPhone">WhatsApp</label>
       </div>
       <textarea id="cText" class="copy-pre" readonly spellcheck="false"></textarea>
@@ -920,7 +920,7 @@ $('#dReset').onclick = () => {
 };
 
 // ---------- copiar lista em texto ----------
-const COPT = KEY+'-copiar';
+const COPT = KEY+'-copiar2';
 const tabName = {all:'',due:'Devendo',paid:'Pagos',undelivered:'A entregar',delivered:'Entregues'};
 function buildList(){
   const o = {group:$('#cGroup').checked, onlyF:$('#cOnlyF').checked, size:$('#cSize').checked, money:$('#cMoney').checked, deliv:$('#cDeliv').checked, phone:$('#cPhone').checked};
@@ -930,8 +930,8 @@ function buildList(){
   if (filtros.length) head.push(`Filtro: ${filtros.join(' · ')}`);
   const itemLine = i => {
     const sz = o.size && i.size ? ` ${String(i.size).toUpperCase()}` : '';
-    const ok = o.deliv && i.delivered ? ' ✅' : '';
-    return `   • ${num(i.qty)}× ${itemName(i)}${sz}${ok}`;
+    const mark = o.deliv ? (i.delivered ? '✅' : '📦') : '•';
+    return `   ${mark} ${num(i.qty)}× ${itemName(i)}${sz}`;
   };
   let n = 0;
   const block = (r, showCap) => {
@@ -956,10 +956,14 @@ function buildList(){
   const tot = {};
   rows.forEach(r => (im && o.onlyF ? r.items.filter(im) : r.items).forEach(i => {
     const k = itemName(i) + (o.size && i.size ? ' ' + String(i.size).toUpperCase() : '');
-    tot[k] = (tot[k]||0) + num(i.qty);
+    const t = tot[k] ||= {q:0, d:0}; t.q += num(i.qty); if (i.delivered) t.d += num(i.qty);
   }));
   const tk = Object.keys(tot).sort((a,b)=>a.localeCompare(b,'pt'));
-  if (tk.length) parts.push('━━━━━━━━━━━━━━━\nTotal de itens:\n' + tk.map(k=>`   • ${tot[k]}× ${k}`).join('\n'));
+  if (tk.length) parts.push('━━━━━━━━━━━━━━━\nTotal de itens:\n' + tk.map(k=>{
+    const t = tot[k], parts2 = [];
+    if (o.deliv){ if (t.d) parts2.push(`✅ ${t.d}`); if (t.q - t.d) parts2.push(`📦 ${t.q - t.d}`); }
+    return `   • ${t.q}× ${k}${parts2.length ? '  (' + parts2.join(' · ') + ')' : ''}`;
+  }).join('\n'));
   return parts.join('\n\n');
 }
 function refreshCopy(){
