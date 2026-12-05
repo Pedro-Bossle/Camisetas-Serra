@@ -346,7 +346,8 @@ button.kpi:hover{border-color:var(--muted)}
         <label class="chk"><input type="checkbox" id="cGroup">Agrupar por capítulo</label>
         <label class="chk"><input type="checkbox" id="cOnlyF" checked>Só os itens do filtro de produto</label>
         <label class="chk"><input type="checkbox" id="cSize" checked>Tamanhos</label>
-        <label class="chk"><input type="checkbox" id="cMoney">Valores e quanto falta</label>
+        <label class="chk"><input type="checkbox" id="cDue">Valor devido (💰 deve · 💵 pago)</label>
+        <label class="chk"><input type="checkbox" id="cMoney">Total do pedido</label>
         <label class="chk"><input type="checkbox" id="cDeliv" checked>Entrega (✅ entregue · 📦 não entregue)</label>
         <label class="chk"><input type="checkbox" id="cPhone">WhatsApp</label>
       </div>
@@ -920,10 +921,10 @@ $('#dReset').onclick = () => {
 };
 
 // ---------- copiar lista em texto ----------
-const COPT = KEY+'-copiar2';
+const COPT = KEY+'-copiar2', COPT_IDS = ['cGroup','cOnlyF','cSize','cDue','cMoney','cDeliv','cPhone'];
 const tabName = {all:'',due:'Devendo',paid:'Pagos',undelivered:'A entregar',delivered:'Entregues'};
 function buildList(){
-  const o = {group:$('#cGroup').checked, onlyF:$('#cOnlyF').checked, size:$('#cSize').checked, money:$('#cMoney').checked, deliv:$('#cDeliv').checked, phone:$('#cPhone').checked};
+  const o = {group:$('#cGroup').checked, onlyF:$('#cOnlyF').checked, size:$('#cSize').checked, money:$('#cMoney').checked, due:$('#cDue').checked, deliv:$('#cDeliv').checked, phone:$('#cPhone').checked};
   const {rows, im} = view;
   const filtros = [view.pf, view.cf, tabName[filter], view.q && `busca "${view.q}"`].filter(Boolean);
   const head = [`📋 ${db.settings.title || 'Pedidos'} — ${rows.length} ${rows.length===1?'pedido':'pedidos'}`];
@@ -939,7 +940,12 @@ function buildList(){
     const lines = [`${++n}. ${r.name}${showCap ? ' — ' + (r.chapter || 'sem capítulo') : ''}`];
     if (o.phone && r.phone) lines.push(`   📱 ${r.phone}`);
     lines.push(...(its.length ? its.map(itemLine) : ['   (sem itens)']));
-    if (o.money){ const d = orderDue(r); lines.push(`   💰 Total ${brl(orderTotal(r))}${d>0.009 ? ' · falta ' + brl(d) : ' · pago'}`); }
+    if (o.money || o.due){
+      const d = orderDue(r), bits = [];
+      if (o.money) bits.push(`Total ${brl(orderTotal(r))}`);
+      if (o.due) bits.push(d > 0.009 ? `Deve ${brl(d)}` : d < -0.009 ? `Pago (sobrou ${brl(-d)})` : 'Pago');
+      lines.push(`   ${o.due ? (d > 0.009 ? '💰' : '💵') : '🧾'} ${bits.join(' · ')}`);
+    }
     return lines.join('\n');
   };
   const parts = [head.join('\n')];
@@ -964,14 +970,19 @@ function buildList(){
     if (o.deliv){ if (t.d) parts2.push(`✅ ${t.d}`); if (t.q - t.d) parts2.push(`📦 ${t.q - t.d}`); }
     return `   • ${t.q}× ${k}${parts2.length ? '  (' + parts2.join(' · ') + ')' : ''}`;
   }).join('\n'));
+  if (o.due){
+    const devem = rows.filter(r=>orderDue(r)>0.009);
+    const soma = devem.reduce((s,r)=>s+Math.round(orderDue(r)*100),0)/100;
+    parts.push(devem.length ? `💰 A receber: ${brl(soma)} (${devem.length} ${devem.length===1?'pessoa':'pessoas'})` : '💵 Todos pagos');
+  }
   return parts.join('\n\n');
 }
 function refreshCopy(){
   $('#cText').value = buildList();
-  try { localStorage.setItem(COPT, JSON.stringify(['cGroup','cOnlyF','cSize','cMoney','cDeliv','cPhone'].map(id=>$('#'+id).checked))); } catch(e){}
+  try { localStorage.setItem(COPT, JSON.stringify(Object.fromEntries(COPT_IDS.map(id=>[id,$('#'+id).checked])))); } catch(e){}
 }
 $('#btnCopy').onclick = () => {
-  try { const v = JSON.parse(localStorage.getItem(COPT)||'null'); if (v) ['cGroup','cOnlyF','cSize','cMoney','cDeliv','cPhone'].forEach((id,k)=>$('#'+id).checked=!!v[k]); } catch(e){}
+  try { const v = JSON.parse(localStorage.getItem(COPT)||'null'); if (v && !Array.isArray(v)) COPT_IDS.forEach(id=>{ if (id in v) $('#'+id).checked=!!v[id]; }); } catch(e){}
   $('#cOnlyF').parentElement.hidden = !view.im;
   $('#cInfo').textContent = 'A lista segue os filtros e a ordem da tela. Dá pra colar no WhatsApp, e-mail ou planilha.';
   refreshCopy(); $('#dlgCopy').showModal();
